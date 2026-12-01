@@ -19,6 +19,7 @@ jobs:
           version: 2026.3.10 # [default: newest release at least 24h old] mise version to install
           # minimum_release_age: 7d # default: 24h; use 0s to disable the delay
           install: true # [default: true] run `mise install`
+          install_attempts: 3 # total attempts for install or bootstrap; use 1 to disable retries
           install_args: "bun" # [default: ""] additional arguments to `mise install`
           monorepo: true # [default: true] add `--monorepo` when monorepo.config_roots is configured
           bootstrap: false # [default: false] run `mise bootstrap` instead of `mise install`
@@ -413,6 +414,10 @@ automatically adds `--monorepo` to `mise install` so tools configured across
 the monorepo are installed. This is enabled by default and does nothing for
 repositories without that setting. Set `monorepo: false` to opt out. You can
 also pass `--monorepo` explicitly through `install_args`.
+
+## Tool installation retries
+
+Failed tool installations retry with a fresh downloads directory while retaining installed tools and checksum verification. With `bootstrap: true`, a retry reruns the entire bootstrap command, including bootstrap tasks. Use `install_attempts: 1` for tasks that cannot safely run twice.
 
 ## Bootstrap
 

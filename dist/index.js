@@ -1,3 +1,7 @@
+import require$$8$2, { mkdtemp, rm as rm$2 } from 'node:fs/promises';
+import os$1, { EOL as EOL$1 } from 'node:os';
+import path$3 from 'node:path';
+import { setTimeout as setTimeout$1 } from 'node:timers/promises';
 import * as os from 'os';
 import os__default from 'os';
 import * as crypto$1 from 'crypto';
@@ -41,27 +45,52 @@ import require$$1$4 from 'node:console';
 import require$$1$5 from 'node:dns';
 import require$$2$2, { StringDecoder } from 'string_decoder';
 import * as child from 'child_process';
-import { setTimeout as setTimeout$1 } from 'timers';
+import { setTimeout as setTimeout$2 } from 'timers';
 import * as stream$1 from 'stream';
 import stream__default, { Readable } from 'stream';
 import require$$0$f, { URL as URL$1 } from 'url';
 import * as require$$0$5 from 'buffer';
 import require$$0__default$2, { Buffer as Buffer$1 } from 'buffer';
-import os$1, { EOL as EOL$1 } from 'node:os';
 import process$1 from 'node:process';
 import https$1 from 'node:https';
 import require$$0$e from 'tty';
 import fs$1, { createReadStream } from 'node:fs';
-import path$3 from 'node:path';
 import require$$1$6 from 'http2';
 import require$$2$3 from 'node:string_decoder';
 import require$$0$g from 'zlib';
 import * as require$$0$6 from 'dns';
 import require$$0__default$3 from 'dns';
 import require$$0$h from 'fs/promises';
-import require$$8$2 from 'node:fs/promises';
 import require$$3$1 from 'timers/promises';
 import require$$1$7 from 'node:child_process';
+
+async function runInstallationWithRetries(input, install, warn, wait = setTimeout$1) {
+    const attempts = Number(input || '3');
+    if (!/^\d+$/.test(input || '3') ||
+        !Number.isSafeInteger(attempts) ||
+        attempts < 1) {
+        throw new Error('install_attempts must be a positive integer');
+    }
+    for (let attempt = 1;; attempt++) {
+        const directory = attempt === 1
+            ? undefined
+            : await mkdtemp(path$3.join(process.env.RUNNER_TEMP || os$1.tmpdir(), 'mise-install-downloads-'));
+        try {
+            return await install(directory);
+        }
+        catch (error) {
+            if (attempt === attempts)
+                throw error;
+            warn(`mise installation failed on attempt ${attempt} of ${attempts}. Retrying with a fresh downloads directory.`);
+        }
+        finally {
+            if (directory) {
+                await rm$2(directory, { recursive: true, force: true }).catch(() => warn('Could not remove the temporary mise downloads directory.'));
+            }
+        }
+        await wait(Math.min(attempt, 15) * 2000);
+    }
+}
 
 // We use any as a valid input type
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -30299,7 +30328,7 @@ class ExecState extends require$$0$3.EventEmitter {
             this._setResult();
         }
         else if (this.processExited) {
-            this.timeout = setTimeout$1(ExecState.HandleTimeout, this.delay, this);
+            this.timeout = setTimeout$2(ExecState.HandleTimeout, this.delay, this);
         }
     }
     _debug(message) {
@@ -143196,6 +143225,7 @@ async function setMiseToml() {
 }
 const testMise = async () => mise(['--version']);
 let supportsLockedInstall;
+const runMiseInstallation = (command) => runInstallationWithRetries(getInput('install_attempts'), directory => mise([command], directory ? { MISE_DOWNLOADS_DIR: directory } : {}), warning);
 const miseInstall = async () => {
     const installArgs = getInput('install_args').trim();
     const useLocked = await shouldUseLockedInstall();
@@ -143206,7 +143236,7 @@ const miseInstall = async () => {
     if (useLocked) {
         info('Detected a mise lock file, running `mise install --locked`');
     }
-    return mise([command]);
+    return runMiseInstallation(command);
 };
 /**
  * Ask mise itself to read the effective TOML config rather than trying to
@@ -143239,7 +143269,7 @@ const miseBootstrap = async () => {
     if (useLocked) {
         info('Detected a mise lock file, running `mise --locked bootstrap`');
     }
-    return mise([command]);
+    return runMiseInstallation(command);
 };
 const miseLs = async () => mise([`ls`]);
 /**
@@ -143270,12 +143300,14 @@ async function setToolVersionOutputs() {
     }
 }
 const miseReshim = async () => mise([`reshim`, `-f`]);
-const mise = async (args) => await group(`Running mise ${args.join(' ')}`, async () => {
+const mise = async (args, overrides = {}) => await group(`Running mise ${args.join(' ')}`, async () => {
     const cwd = getCwd();
     const baseEnv = Object.fromEntries(Object.entries(process.env).filter((entry) => entry[1] !== undefined));
-    const env = isDebug()
-        ? { ...baseEnv, MISE_LOG_LEVEL: 'debug' }
-        : baseEnv;
+    const env = {
+        ...baseEnv,
+        ...(isDebug() ? { MISE_LOG_LEVEL: 'debug' } : {}),
+        ...overrides
+    };
     if (args.length === 1) {
         // A single argument is a command line (e.g. install args) to split.
         return exec(`${quotedMiseBin()} ${args}`, [], {

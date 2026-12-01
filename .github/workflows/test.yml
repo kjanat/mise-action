@@ -27,6 +27,53 @@ jobs:
           cache: false
       - run: aube install
       - run: aubr all
+  retry-installation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        bootstrap: [false, true]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare a tool that fails its first installation
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/workspace" "$RUNNER_TEMP/plugin/bin"
+          cd "$RUNNER_TEMP/plugin"
+          cat > bin/install <<'SCRIPT'
+          #!/usr/bin/env bash
+          set -eu
+          printf '%s\n' "${MISE_DOWNLOADS_DIR:-default}" >> "$RUNNER_TEMP/install-attempts"
+          [[ $(wc -l < "$RUNNER_TEMP/install-attempts") -gt 1 ]] || exit 1
+          mkdir -p "$ASDF_INSTALL_PATH/bin"
+          SCRIPT
+          printf '#!/usr/bin/env bash\necho 1.0.0\n' > bin/list-all
+          chmod +x bin/install bin/list-all
+          git init -q
+          git add bin
+          git -c user.name=test -c user.email=test@example.com commit -qm fixture
+          cat > "$RUNNER_TEMP/workspace/mise.toml" <<CONFIG
+          [plugins]
+          retry-fixture = "file://$RUNNER_TEMP/plugin"
+          [tools]
+          retry-fixture = "1.0.0"
+          CONFIG
+      - uses: $/
+        with:
+          cache: false
+          bootstrap: ${{ matrix.bootstrap }}
+          working_directory: ${{ runner.temp }}/workspace
+          install_attempts: 2
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ runner.temp }}/workspace
+      - name: Verify that the command retried with fresh downloads
+        shell: bash
+        run: |
+          mapfile -t attempts < "$RUNNER_TEMP/install-attempts"
+          [[ ${#attempts[@]} == 2 && "${attempts[0]}" != "${attempts[1]}" ]]
+          [[ ! -e "${attempts[1]}" ]]
   test: # make sure the action works on a clean machine without building
     timeout-minutes: 30
     strategy:
