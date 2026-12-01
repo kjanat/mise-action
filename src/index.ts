@@ -1,3 +1,4 @@
+import { runInstallationWithRetries } from './install-retry.js'
 import * as cache from '@actions/cache'
 import * as io from '@actions/io'
 import * as core from '@actions/core'
@@ -1495,6 +1496,14 @@ async function setMiseToml(): Promise<void> {
 const testMise = async (): Promise<number> => mise(['--version'])
 let supportsLockedInstall: boolean | undefined
 
+const runMiseInstallation = (command: string): Promise<number> =>
+  runInstallationWithRetries(
+    core.getInput('install_attempts'),
+    directory =>
+      mise([command], directory ? { MISE_DOWNLOADS_DIR: directory } : {}),
+    core.warning
+  )
+
 const miseInstall = async (): Promise<number> => {
   const installArgs = core.getInput('install_args').trim()
   const useLocked = await shouldUseLockedInstall()
@@ -1508,7 +1517,7 @@ const miseInstall = async (): Promise<number> => {
     core.info('Detected a mise lock file, running `mise install --locked`')
   }
 
-  return mise([command])
+  return runMiseInstallation(command)
 }
 
 /**
@@ -1552,7 +1561,7 @@ const miseBootstrap = async (): Promise<number> => {
     core.info('Detected a mise lock file, running `mise --locked bootstrap`')
   }
 
-  return mise([command])
+  return runMiseInstallation(command)
 }
 const miseLs = async (): Promise<number> => mise([`ls`])
 
@@ -1588,7 +1597,10 @@ async function setToolVersionOutputs(): Promise<void> {
   }
 }
 const miseReshim = async (): Promise<number> => mise([`reshim`, `-f`])
-const mise = async (args: string[]): Promise<number> =>
+const mise = async (
+  args: string[],
+  overrides: Record<string, string> = {}
+): Promise<number> =>
   await core.group(`Running mise ${args.join(' ')}`, async () => {
     const cwd = getCwd()
     const baseEnv = Object.fromEntries(
@@ -1596,9 +1608,11 @@ const mise = async (args: string[]): Promise<number> =>
         (entry): entry is [string, string] => entry[1] !== undefined
       )
     )
-    const env = core.isDebug()
-      ? { ...baseEnv, MISE_LOG_LEVEL: 'debug' }
-      : baseEnv
+    const env = {
+      ...baseEnv,
+      ...(core.isDebug() ? { MISE_LOG_LEVEL: 'debug' } : {}),
+      ...overrides
+    }
 
     if (args.length === 1) {
       // A single argument is a command line (e.g. install args) to split.
