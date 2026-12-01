@@ -755,6 +755,7 @@ jobs:
   final:
     needs:
       - build
+      - retry-installation
       - test-typescript
       - check-dist
       - test-redacted-env
